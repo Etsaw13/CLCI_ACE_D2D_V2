@@ -87,7 +87,9 @@ module tb_a_ac_order;
   logic ord_awunique;
   logic [ADDR_W-1:0] ord_addr;
   logic cfg_ord_ext;
-  module_a dut(.*);
+  module_a dut(.cfg_valid(psel && penable), .cfg_write(pwrite),
+    .cfg_addr(paddr), .cfg_wdata(pwdata), .cfg_rdata(prdata), .cfg_error(pslverr), .*);
+  assign pready = 1'b1;
   always #5 begin aclk=~aclk; pclk=~pclk; end
   task automatic apb_write(input logic [11:0] address,input logic [31:0] data);
     @(negedge aclk); psel=1; penable=0; pwrite=1; paddr=address; pwdata=data;
@@ -226,7 +228,9 @@ module tb_a_snoop_miss;
   logic ord_awunique;
   logic [ADDR_W-1:0] ord_addr;
   logic cfg_ord_ext;
-  module_a dut(.*);
+  module_a dut(.cfg_valid(psel && penable), .cfg_write(pwrite),
+    .cfg_addr(paddr), .cfg_wdata(pwdata), .cfg_rdata(prdata), .cfg_error(pslverr), .*);
+  assign pready = 1'b1;
   always #5 begin aclk=~aclk; pclk=~pclk; end
   task automatic apb_write(input logic [11:0] address,input logic [31:0] data);
     @(negedge aclk); psel=1; penable=0; pwrite=1; paddr=address; pwdata=data;
@@ -523,7 +527,9 @@ module tb_b_home_order;
   logic [31:0] prdata;
   logic pready;
   logic pslverr;
-  module_b dut(.*);
+  module_b dut(.cfg_valid(psel && penable), .cfg_write(pwrite),
+    .cfg_addr(paddr), .cfg_wdata(pwdata), .cfg_rdata(prdata), .cfg_error(pslverr), .*);
+  assign pready = 1'b1;
   always #5 begin aclk=~aclk; pclk=~pclk; end
   task automatic apb_write(input logic [11:0] address,input logic [31:0] data);
     @(negedge aclk); psel=1; penable=0; pwrite=1; paddr=address; pwdata=data;

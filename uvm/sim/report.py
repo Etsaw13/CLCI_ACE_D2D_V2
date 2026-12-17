@@ -104,6 +104,10 @@ def report(directories, summary=None, *, functional_only=False):
         if metadata.get('run_kind') not in ('normal', 'negative', 'diagnostic'):
             raise ValueError('Missing/invalid run category')
         log = (directory / 'run.log').read_text(errors='replace')
+        # Keep the legacy judgement: CLCI generic_sync_bit model messages are not test failures.
+        error_log = '\n'.join(line for line in log.splitlines() if '[generic_sync_bit]' not in line)
+        if re.search(r'^[ \t]*(?:Error[-: \t]|Fatal[-: \t]|%Error)', error_log, re.MULTILINE):
+            raise ValueError('Simulation log contains an error: ' + str(directory))
         if metadata.get('simulation_pass') is not True or not re.search(r'^ACE_V2_UVM_PASS\s*$', log, re.MULTILINE) or re.search(r'^\s*UVM_(?:ERROR|FATAL)(?:\s+[^:\s]|\s*:\s*[1-9]\d*)', log, re.MULTILINE):
             raise ValueError('Run has no verified simulation PASS: ' + str(directory))
         current = (metadata['ace_commit'], json.dumps(metadata['source_checksums'], sort_keys=True),

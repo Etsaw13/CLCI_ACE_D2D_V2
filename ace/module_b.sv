@@ -15,14 +15,14 @@
 //   - CD 收货: DT=1 时接收整行, PRBS 逐位校验 (err_cd_data), 写内存, 目录销账
 //   - 目录在 rack/wack 时刻登记 (与 A 的行状态镜像), 质询完成时销账/降级
 //   - cfg_err_inject[0]=BRESP 回 SLVERR; [1]=期望应答取反 (反验校验器)
-//   - 配置、错误状态和计数器均映射为 APB 寄存器
+//   - 配置、错误状态和计数器均映射为 配置寄存器
 // =====================================================================
 `timescale 1ns / 1ps
 `default_nettype none
 
 import ace_pkg::*;
 
-module module_b (
+module module_b #(parameter logic [6:0] I2C_ADDR = 7'h31) (
   // ---------------- 时钟复位 ----------------
   input  wire                  aclk,
   input  wire                  areset_n,
@@ -106,24 +106,41 @@ module module_b (
   input  wire                  rack,
   input  wire                  wack,
 
-  // ---------------- APB3 configuration/status slave ----------------
-  // PCLK must be synchronous to ACLK in this implementation.
-  input  wire                  pclk,
-  input  wire                  presetn,
-  input  wire                  psel,
-  input  wire                  penable,
-  input  wire                  pwrite,
-  input  wire [11:0]           paddr,
-  input  wire [31:0]           pwdata,
-  output logic [31:0]          prdata,
-  output logic                 pready,
-  output logic                 pslverr
+  `ifdef ACE_CFG_TEST_PORT
+  // Verification-only register access, synchronous to aclk.
+  input  wire                  cfg_valid,
+  input  wire                  cfg_write,
+  input  wire [11:0]           cfg_addr,
+  input  wire [31:0]           cfg_wdata,
+  output logic [31:0]          cfg_rdata,
+  output logic                 cfg_error
+  `else
+  // I2C target; SDA is open drain and requires a pull-up.
+  input  wire                  i2c_scl,
+  inout  wire                  i2c_sda
+  `endif
 );
+
+  `ifndef ACE_CFG_TEST_PORT
+  wire sda_pull_low;
+  wire cfg_valid, cfg_write;
+  logic cfg_error;
+  wire [11:0] cfg_addr;
+  wire [31:0] cfg_wdata;
+  logic [31:0] cfg_rdata;
+  assign i2c_sda = sda_pull_low ? 1'b0 : 1'bz;
+  ace_i2c_target #(.I2C_ADDR(I2C_ADDR)) config_target (
+    .clk(aclk), .reset_n(areset_n), .scl(i2c_scl), .sda(i2c_sda),
+    .sda_pull_low(sda_pull_low), .cfg_valid(cfg_valid), .cfg_write(cfg_write),
+    .cfg_addr(cfg_addr), .cfg_wdata(cfg_wdata), .cfg_rdata(cfg_rdata), .cfg_error(cfg_error)
+  );
+  `endif
+
 
   localparam int IDX_W = $clog2(N_LINES);
   localparam int SNOOP_TIMEOUT = 256;
 
-  // APB register map (byte offsets):
+  // Configuration register map (byte offsets):
   // 000 CONTROL    RW: [0] home enable, [1] error-clear pulse
   // 004 DATA_CFG   RW: [7:0] PRBS seed code, [10:8] data mode, [23:16] xcode
   // 008 SNOOP_CFG  RW: [7:0] gap, [11:8] error injection
@@ -147,11 +164,8 @@ module module_b (
   logic [15:0]           o_slave_wait_cnt, o_home_wait_cnt;
   logic [31:0]           o_cnt_wr, o_cnt_rd, o_cnt_snoop;
 
-  wire apb_access = psel && penable;
-  wire apb_write  = apb_access && pwrite;
-
-  always_ff @(posedge pclk or negedge presetn) begin
-    if (!presetn) begin
+  always_ff @(posedge aclk or negedge areset_n) begin
+    if (!areset_n) begin
       cfg_en          <= 1'b0;
       cfg_err_clr     <= 1'b0;
       cfg_prbs_code   <= 8'hA5;
@@ -161,20 +175,20 @@ module module_b (
       cfg_err_inject  <= '0;
     end else begin
       cfg_err_clr <= 1'b0;
-      if (apb_write) begin
-        case (paddr)
+      if (cfg_valid && cfg_write) begin
+        case (cfg_addr)
           B_CONTROL: begin
-            cfg_en      <= pwdata[0];
-            cfg_err_clr <= pwdata[1];
+            cfg_en      <= cfg_wdata[0];
+            cfg_err_clr <= cfg_wdata[1];
           end
           B_DATA_CFG: begin
-            cfg_prbs_code <= pwdata[7:0];
-            cfg_data_mode <= pwdata[10:8];
-            cfg_xcode     <= pwdata[23:16];
+            cfg_prbs_code <= cfg_wdata[7:0];
+            cfg_data_mode <= cfg_wdata[10:8];
+            cfg_xcode     <= cfg_wdata[23:16];
           end
           B_SNOOP_CFG: begin
-            cfg_snoop_gap  <= pwdata[7:0];
-            cfg_err_inject <= pwdata[11:8];
+            cfg_snoop_gap  <= cfg_wdata[7:0];
+            cfg_err_inject <= cfg_wdata[11:8];
           end
           default: begin end
         endcase
@@ -183,25 +197,24 @@ module module_b (
   end
 
   always_comb begin
-    pready  = 1'b1;
-    pslverr = 1'b0;
-    prdata  = '0;
-    if (psel) begin
-      case (paddr)
-        B_CONTROL:    prdata = {31'b0, cfg_en};
-        B_DATA_CFG:   prdata = {8'b0, cfg_xcode, 5'b0,
+    cfg_error = 1'b0;
+    cfg_rdata  = '0;
+    if (cfg_valid) begin
+      case (cfg_addr)
+        B_CONTROL:    cfg_rdata = {31'b0, cfg_en};
+        B_DATA_CFG:   cfg_rdata = {8'b0, cfg_xcode, 5'b0,
                                 cfg_data_mode, cfg_prbs_code};
-        B_SNOOP_CFG:  prdata = {20'b0, cfg_err_inject, cfg_snoop_gap};
-        B_STATUS:     prdata = {26'b0, o_any_err, err_slave_timeout,
+        B_SNOOP_CFG:  cfg_rdata = {20'b0, cfg_err_inject, cfg_snoop_gap};
+        B_STATUS:     cfg_rdata = {26'b0, o_any_err, err_slave_timeout,
                                 err_snoop_timeout, err_cr_mismatch,
                                 err_cd_data, err_wr_data};
-        B_CNT_WR:     prdata = o_cnt_wr;
-        B_CNT_RD:     prdata = o_cnt_rd;
-        B_CNT_SNOOP:  prdata = o_cnt_snoop;
-        B_WAIT_COUNT: prdata = {o_home_wait_cnt, o_slave_wait_cnt};
+        B_CNT_WR:     cfg_rdata = o_cnt_wr;
+        B_CNT_RD:     cfg_rdata = o_cnt_rd;
+        B_CNT_SNOOP:  cfg_rdata = o_cnt_snoop;
+        B_WAIT_COUNT: cfg_rdata = {o_home_wait_cnt, o_slave_wait_cnt};
         default: begin
-          prdata  = '0;
-          pslverr = apb_access;
+          cfg_rdata  = '0;
+          cfg_error = 1'b1;
         end
       endcase
     end

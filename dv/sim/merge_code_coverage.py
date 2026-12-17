@@ -204,7 +204,9 @@ def select_runs(root, env, explicit):
         summary = 'UVM_ACE_SUMMARY' if env == 'uvm' else 'DV_SUMMARY'
         if len(re.findall(r'^' + marker + r'\s*$', log, re.MULTILINE)) != 1 or len(re.findall(r'^' + summary + r' .+$', log, re.MULTILINE)) != 1:
             fail('Missing/duplicate simulation PASS or summary: ' + str(run))
-        if re.search(r'^(?:Error[-:]|Fatal[-:]|%Error|DV_FAIL|DV_CHECK_FAIL)|ACE_V2_(?:DV|UVM)_FAIL|DIAGNOSTIC_FAIL', log, re.MULTILINE):
+        # Keep the legacy judgement: CLCI generic_sync_bit model messages are not test failures.
+        error_log = '\n'.join(line for line in log.splitlines() if '[generic_sync_bit]' not in line)
+        if re.search(r'^[ \t]*(?:Error[-: \t]|Fatal[-: \t]|%Error|DV_FAIL|DV_CHECK_FAIL)|ACE_V2_(?:DV|UVM)_FAIL|DIAGNOSTIC_FAIL', error_log, re.MULTILINE):
             fail('Error marker in passed run: ' + str(run))
         if env == 'uvm' and re.search(r'^\s*UVM_(?:ERROR|FATAL)(?:\s+[^:\s]|\s*:\s*[1-9]\d*)', log, re.MULTILINE):
             fail('UVM error/fatal in passed run: ' + str(run))

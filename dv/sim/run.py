@@ -22,7 +22,7 @@ LIMITS = {
 
 def arguments(argv):
     if argv and argv[0] in ('-h', '--help'):
-        print('Usage: bash dv/sim/run.sh [apb|smoke|burst_boundary|uc_rs_sc|cr_unique|cr_shared|dirty_readonce|data_alias] [mode 0..5] [seed] [+KEY=VALUE ...]')
+        print('Usage: bash dv/sim/run.sh [apb|smoke|i2c_smoke|burst_boundary|uc_rs_sc|cr_unique|cr_shared|dirty_readonce|data_alias] [mode 0..5] [seed] [+KEY=VALUE ...]')
         print('Numeric keys: ' + ', '.join(LIMITS))
         print('Other keys: +DIRECTION=write|read +BASE_ADDR=<hex> +APB_TRACE')
         print('Default: smoke, mode=0, seed=1, TX_TARGET=64, BURST_BEATS=4.')
@@ -33,7 +33,7 @@ def arguments(argv):
     test = argv[0] if argv else 'smoke'
     mode = argv[1] if len(argv) > 1 else '0'
     seed = argv[2] if len(argv) > 2 else '1'
-    if test not in ('apb', 'smoke', 'burst_boundary', 'uc_rs_sc', 'cr_unique', 'cr_shared',
+    if test not in ('apb', 'smoke', 'i2c_smoke', 'burst_boundary', 'uc_rs_sc', 'cr_unique', 'cr_shared',
                     'dirty_readonce', 'data_alias') or not re.fullmatch('[0-5]', mode):
         raise ValueError('Invalid test/mode; use --help')
     if not re.fullmatch('[0-9]{1,10}', seed) or not 1 <= int(seed) <= 2147483647:
@@ -79,6 +79,8 @@ def arguments(argv):
             raise ValueError(test + ' requires SNOOP_GAP=255 for APB phase control')
         options['SNOOP_GAP'] = 255
     base = int(str(options.get('BASE_ADDR', '20000000')), 16)
+    if test == 'i2c_smoke' and base % 4096 + 48 + options['BURST_BEATS'] * 16 > 4096:
+        raise ValueError('Mixed traffic start range / burst length crosses 4KB')
     if test in ('dirty_readonce', 'data_alias'):
         if seen.intersection(('TX_TARGET', 'BURST_BEATS', 'DIRECTION')):
             raise ValueError(test + ' uses fixed four-beat APB phases')
@@ -118,6 +120,7 @@ def main():
     include = include_directory(binary) if backend == 'runtime' else None
     flags = [binary, '-full64', '-sverilog', '-timescale=1ns/1ps', '+vcs+lic+wait',
              '-debug_access+all', '-f', 'dv/sim/filelist.f', '-top', 'tb_ace_clci_2die_smoke']
+    flags.append('+define+ACE_DV_I2C' if test == 'i2c_smoke' else '+define+ACE_CFG_TEST_PORT')
     if coverage == '1':
         flags += ['-cm', 'line+cond+tgl+branch+fsm', '-cm_hier', 'dv/sim/coverage_hierarchy.cfg']
     if include:
@@ -182,7 +185,9 @@ def main():
             capture.write(line)
         sim_rc = process.wait()
     log = (run / 'run.log').read_text(errors='replace') if (run / 'run.log').is_file() else ''
-    bad = re.search(r'^(?:Error[-:]|Fatal[-:]|DV_FAIL|DV_CHECK_FAIL)|ACE_V2_DV_FAIL', log, re.MULTILINE)
+    # Keep the legacy judgement: CLCI generic_sync_bit model messages are not test failures.
+    error_log = '\n'.join(line for line in log.splitlines() if '[generic_sync_bit]' not in line)
+    bad = re.search(r'^[ \t]*(?:Error[-: \t]|Fatal[-: \t]|DV_FAIL|DV_CHECK_FAIL)|ACE_V2_DV_FAIL', error_log, re.MULTILINE)
     passed = sim_rc == 0 and re.search(r'^ACE_V2_DV_PASS\s*$', log, re.MULTILINE) and not bad
     record['simulation_pass'] = bool(passed)
     record['simulation_exit'] = sim_rc

@@ -57,14 +57,14 @@ module_a u_master (
     .cdvalid(die0.ace_slv2_cdvalid), .cdready(die0.ace_slv2_cdready),
     .cddata(die0.ace_slv2_cddata), .cdlast(die0.ace_slv2_cdlast),
     .rack(die0.ace_slv2_rack), .wack(die0.ace_slv2_wack),
-    .pclk(ace_clk), .presetn(ace_rst_n),
-    .psel(vif.apb_psel[0]), .penable(vif.apb_penable[0]), .pwrite(vif.apb_pwrite[0]),
-    .paddr(vif.apb_paddr[0]), .pwdata(vif.apb_pwdata[0]), .prdata(vif.apb_prdata[0]),
-    .pready(vif.apb_pready[0]), .pslverr(vif.apb_pslverr[0]),
+    .cfg_valid(vif.apb_psel[0] && vif.apb_penable[0]), .cfg_write(vif.apb_pwrite[0]),
+    .cfg_addr(vif.apb_paddr[0]), .cfg_wdata(vif.apb_pwdata[0]),
+    .cfg_rdata(vif.apb_prdata[0]), .cfg_error(vif.apb_pslverr[0]),
     .ord_valid(1'b0), .ord_ready(),
     .ord_write(1'b0), .ord_arsnoop(4'b0), .ord_awsnoop(3'b0),
     .ord_awunique(1'b0), .ord_addr({ADDR_W{1'b0}}), .cfg_ord_ext(1'b0)
 );
+assign vif.apb_pready[0] = 1'b1;
 
 module_b u_slave (
     .aclk(ace_clk), .areset_n(ace_rst_n),
@@ -98,11 +98,11 @@ module_b u_slave (
     .cdvalid(die1.ace_mst2_cdvalid), .cdready(die1.ace_mst2_cdready),
     .cddata(die1.ace_mst2_cddata), .cdlast(die1.ace_mst2_cdlast),
     .rack(die1.ace_mst2_rack), .wack(die1.ace_mst2_wack),
-    .pclk(ace_clk), .presetn(ace_rst_n),
-    .psel(vif.apb_psel[1]), .penable(vif.apb_penable[1]), .pwrite(vif.apb_pwrite[1]),
-    .paddr(vif.apb_paddr[1]), .pwdata(vif.apb_pwdata[1]), .prdata(vif.apb_prdata[1]),
-    .pready(vif.apb_pready[1]), .pslverr(vif.apb_pslverr[1])
+    .cfg_valid(vif.apb_psel[1] && vif.apb_penable[1]), .cfg_write(vif.apb_pwrite[1]),
+    .cfg_addr(vif.apb_paddr[1]), .cfg_wdata(vif.apb_pwdata[1]),
+    .cfg_rdata(vif.apb_prdata[1]), .cfg_error(vif.apb_pslverr[1])
 );
+assign vif.apb_pready[1] = 1'b1;
 
 initial begin
     pclk = 1'b0;

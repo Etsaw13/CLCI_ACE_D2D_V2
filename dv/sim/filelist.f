@@ -28,10 +28,12 @@ clci/rtl/clci_subsys_wo_sphy.v
 clci/rtl/clci_sphy_all.v
 clci/models/clci_init_mem.sv
 ace/ace_pkg.sv
+ace/ace_i2c_target.sv
 ace/module_a.sv
 ace/module_b.sv
 dv/ace_dv_model_pkg.sv
 dv/ace_dv_cache_cov_pkg.sv
 dv/ace_dv_runtime_cov_pkg.sv
 dv/ace_dv_checker_pkg.sv
+dv/ace_dv_i2c_controller.sv
 dv/tb_top.sv

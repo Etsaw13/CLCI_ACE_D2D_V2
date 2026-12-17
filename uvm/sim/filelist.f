@@ -1,4 +1,5 @@
 // Run from the V2 project root; this entry compiles UVM 1.2 separately from DV.
++define+ACE_CFG_TEST_PORT
 +incdir+ace
 +incdir+uvm
 +incdir+clci/include
@@ -28,6 +29,7 @@ clci/rtl/clci_subsys_wo_sphy.v
 clci/rtl/clci_sphy_all.v
 clci/models/clci_init_mem.sv
 ace/ace_pkg.sv
+ace/ace_i2c_target.sv
 ace/module_a.sv
 ace/module_b.sv
 uvm/ace_uvm_model_pkg.sv

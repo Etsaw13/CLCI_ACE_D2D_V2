@@ -214,7 +214,9 @@ def main():
             capture.write(line)
         sim_rc = process.wait()
     log = (run / 'run.log').read_text(errors='replace') if (run / 'run.log').is_file() else ''
-    bad = re.search(r'^(?:Error[-:]|Fatal[-:]|%Error)|ACE_V2_UVM_FAIL|DIAGNOSTIC_FAIL', log, re.MULTILINE)
+    # Keep the legacy judgement: CLCI generic_sync_bit model messages are not test failures.
+    error_log = '\n'.join(line for line in log.splitlines() if '[generic_sync_bit]' not in line)
+    bad = re.search(r'^[ \t]*(?:Error[-: \t]|Fatal[-: \t]|%Error)|ACE_V2_UVM_FAIL|DIAGNOSTIC_FAIL', error_log, re.MULTILINE)
     uvm_bad = re.search(r'^\s*UVM_(?:ERROR|FATAL)(?:\s+[^:\s]|\s*:\s*[1-9]\d*)', log, re.MULTILINE)
     passed = not uvm_bad and sim_rc == 0 and re.search(r'^ACE_V2_UVM_PASS\s*$', log, re.MULTILINE) and not bad
     record['simulation_pass'] = bool(passed)

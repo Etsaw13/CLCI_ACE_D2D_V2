@@ -17,14 +17,14 @@
 //   - RRESP 合法性: 低 2 位 OKAY; PassDirty 仅 RU; IsShared 仅 RS
 //   - main traffic rotates Single Write / Single Read / configurable Burst Write /
 //     Burst Read; one beat is one 16B cache line. CD remains single-beat.
-//   - 配置、错误状态和计数器均映射为 APB 寄存器；外部订单入口保持独立
+//   - 配置、错误状态和计数器均映射为 配置寄存器；外部订单入口保持独立
 // =====================================================================
 `timescale 1ns / 1ps
 `default_nettype none
 
 import ace_pkg::*;
 
-module module_a (
+module module_a #(parameter logic [6:0] I2C_ADDR = 7'h30) (
   // ---------------- 时钟复位 ----------------
   input  wire                  aclk,
   input  wire                  areset_n,
@@ -108,18 +108,19 @@ module module_a (
   output logic                 rack,
   output logic                 wack,
 
-  // ---------------- APB3 configuration/status slave ----------------
-  // PCLK must be synchronous to ACLK in this implementation.
-  input  wire                  pclk,
-  input  wire                  presetn,
-  input  wire                  psel,
-  input  wire                  penable,
-  input  wire                  pwrite,
-  input  wire [11:0]           paddr,
-  input  wire [31:0]           pwdata,
-  output logic [31:0]          prdata,
-  output logic                 pready,
-  output logic                 pslverr,
+  `ifdef ACE_CFG_TEST_PORT
+  // Verification-only register access, synchronous to aclk.
+  input  wire                  cfg_valid,
+  input  wire                  cfg_write,
+  input  wire [11:0]           cfg_addr,
+  input  wire [31:0]           cfg_wdata,
+  output logic [31:0]          cfg_rdata,
+  output logic                 cfg_error,
+  `else
+  // I2C target; SDA is open drain and requires a pull-up.
+  input  wire                  i2c_scl,
+  inout  wire                  i2c_sda,
+  `endif
 
   // ---------------- 外部订单入口 (UVM/tb 驱动; cfg_ord_ext=1 时生效) ----------------
   input  wire                  ord_valid,       // 外部订单有效
@@ -132,9 +133,25 @@ module module_a (
   input  wire                  cfg_ord_ext      // 订单来源: 1=外部 0=内部计数器
 );
 
+  `ifndef ACE_CFG_TEST_PORT
+  wire sda_pull_low;
+  wire cfg_valid, cfg_write;
+  logic cfg_error;
+  wire [11:0] cfg_addr;
+  wire [31:0] cfg_wdata;
+  logic [31:0] cfg_rdata;
+  assign i2c_sda = sda_pull_low ? 1'b0 : 1'bz;
+  ace_i2c_target #(.I2C_ADDR(I2C_ADDR)) config_target (
+    .clk(aclk), .reset_n(areset_n), .scl(i2c_scl), .sda(i2c_sda),
+    .sda_pull_low(sda_pull_low), .cfg_valid(cfg_valid), .cfg_write(cfg_write),
+    .cfg_addr(cfg_addr), .cfg_wdata(cfg_wdata), .cfg_rdata(cfg_rdata), .cfg_error(cfg_error)
+  );
+  `endif
+
+
   localparam int IDX_W = $clog2(N_LINES);
   localparam int ACE_TIMEOUT = 256;
-  // APB register map (byte offsets):
+  // Configuration register map (byte offsets):
   // 000 CONTROL   RW: [0] enable, [1] error-clear pulse
   // 004 DATA_CFG RW: [7:0] PRBS seed code, [10:8] data mode, [23:16] xcode,
   //                  [27:24] test type: 0=all, 1=single write,
@@ -165,11 +182,8 @@ module module_a (
   logic [15:0]           o_main_wait_cnt, o_snoop_wait_cnt;
   logic [31:0]           o_cnt_tx, o_cnt_snoop;
 
-  wire apb_access = psel && penable;
-  wire apb_write  = apb_access && pwrite;
-
-  always_ff @(posedge pclk or negedge presetn) begin
-    if (!presetn) begin
+  always_ff @(posedge aclk or negedge areset_n) begin
+    if (!areset_n) begin
       cfg_en        <= 1'b0;
       cfg_err_clr   <= 1'b0;
       cfg_scenario  <= '0;
@@ -180,21 +194,21 @@ module module_a (
       cfg_base_addr <= 44'h2000_0000;
     end else begin
       cfg_err_clr <= 1'b0;
-      if (apb_write) begin
-        case (paddr)
+      if (cfg_valid && cfg_write) begin
+        case (cfg_addr)
           A_CONTROL: begin
-            cfg_en      <= pwdata[0];
-            cfg_err_clr <= pwdata[1];
+            cfg_en      <= cfg_wdata[0];
+            cfg_err_clr <= cfg_wdata[1];
           end
           A_DATA_CFG: begin
-            cfg_prbs_code <= pwdata[7:0];
-            cfg_data_mode <= pwdata[10:8];
-            cfg_xcode     <= pwdata[23:16];
-            cfg_scenario  <= pwdata[27:24];
+            cfg_prbs_code <= cfg_wdata[7:0];
+            cfg_data_mode <= cfg_wdata[10:8];
+            cfg_xcode     <= cfg_wdata[23:16];
+            cfg_scenario  <= cfg_wdata[27:24];
           end
-          A_BASE_LO: cfg_base_addr[31:0]  <= pwdata;
-          A_BASE_HI: cfg_base_addr[43:32] <= pwdata[11:0];
-          A_BURST_CFG: cfg_burst_len <= pwdata[LEN_W-1:0];
+          A_BASE_LO: cfg_base_addr[31:0]  <= cfg_wdata;
+          A_BASE_HI: cfg_base_addr[43:32] <= cfg_wdata[11:0];
+          A_BURST_CFG: cfg_burst_len <= cfg_wdata[LEN_W-1:0];
           default: begin end
         endcase
       end
@@ -202,26 +216,25 @@ module module_a (
   end
 
   always_comb begin
-    pready  = 1'b1;
-    pslverr = 1'b0;
-    prdata  = '0;
-    if (psel) begin
-      case (paddr)
-        A_CONTROL:    prdata = {31'b0, cfg_en};
-        A_DATA_CFG:   prdata = {4'b0, cfg_scenario, cfg_xcode, 5'b0,
+    cfg_error = 1'b0;
+    cfg_rdata  = '0;
+    if (cfg_valid) begin
+      case (cfg_addr)
+        A_CONTROL:    cfg_rdata = {31'b0, cfg_en};
+        A_DATA_CFG:   cfg_rdata = {4'b0, cfg_scenario, cfg_xcode, 5'b0,
                                 cfg_data_mode, cfg_prbs_code};
-        A_BASE_LO:    prdata = cfg_base_addr[31:0];
-        A_BASE_HI:    prdata = {20'b0, cfg_base_addr[43:32]};
-        A_STATUS:     prdata = {26'b0, o_any_err, err_snoop_timeout,
+        A_BASE_LO:    cfg_rdata = cfg_base_addr[31:0];
+        A_BASE_HI:    cfg_rdata = {20'b0, cfg_base_addr[43:32]};
+        A_STATUS:     cfg_rdata = {26'b0, o_any_err, err_snoop_timeout,
                                 err_main_timeout, err_wr_prbs,
                                 err_rsp, err_rd_data};
-        A_CNT_TX:     prdata = o_cnt_tx;
-        A_CNT_SNOOP:  prdata = o_cnt_snoop;
-        A_WAIT_COUNT: prdata = {o_snoop_wait_cnt, o_main_wait_cnt};
-        A_BURST_CFG:  prdata = {{(32-LEN_W){1'b0}}, cfg_burst_len};
+        A_CNT_TX:     cfg_rdata = o_cnt_tx;
+        A_CNT_SNOOP:  cfg_rdata = o_cnt_snoop;
+        A_WAIT_COUNT: cfg_rdata = {o_snoop_wait_cnt, o_main_wait_cnt};
+        A_BURST_CFG:  cfg_rdata = {{(32-LEN_W){1'b0}}, cfg_burst_len};
         default: begin
-          prdata  = '0;
-          pslverr = apb_access;
+          cfg_rdata  = '0;
+          cfg_error = 1'b1;
         end
       endcase
     end
@@ -246,7 +259,7 @@ module module_a (
   // =====================================================================
   logic        wr_sel;                    // legacy/debug mirror of next operation
   logic [1:0]  op_sel;                    // rotating operation: 0 SW, 1 SR, 2 BW, 3 BR
-  logic [1:0]  selected_op;               // APB-selected operation for the internal source
+  logic [1:0]  selected_op;               // Configured operation for the internal source
   logic [1:0]  line_idx;                  // 行号 (窗口内 4 行循环)
   logic [1:0]  pat;                       // 读属性轮转: RS/RU/RS/RO (随读推进)
   logic        wr_pat;                    // 写属性轮转: WU/WLU 交替 (随写推进)

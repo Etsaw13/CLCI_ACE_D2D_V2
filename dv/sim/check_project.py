@@ -21,6 +21,8 @@ def check():
         line = line.strip()
         if not line or line.startswith('//'):
             continue
+        if line.startswith('+define+'):
+            continue  # VCS macro option, not a filesystem dependency.
         include = line.startswith('+incdir+')
         relative = Path(line[8:] if include else line)
         path = ROOT / relative

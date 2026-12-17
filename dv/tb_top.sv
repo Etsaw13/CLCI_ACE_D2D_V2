@@ -24,11 +24,11 @@ reg mcu_trst_n;
 
 
 
-  logic [1:0] apb_psel,apb_penable,apb_pwrite;
-  logic [11:0] apb_paddr[2];
-  logic [31:0] apb_pwdata[2];
-  wire [31:0] apb_prdata[2];
-  wire [1:0] apb_pready,apb_pslverr;
+  logic [1:0] cfg_sel,cfg_access,cfg_write;
+  logic [11:0] cfg_addr[2];
+  logic [31:0] cfg_wdata[2];
+  wire [31:0] cfg_rdata[2];
+  wire [1:0] cfg_ready,cfg_error;
   wire [9:0] src_valid,src_ready,dst_valid,dst_ready;
   wire [255:0] src_payload[10],dst_payload[10];
   dv_checker checks;
@@ -42,6 +42,16 @@ reg mcu_trst_n;
   logic [63:0] base_argument=64'h20000000;
   logic [31:0] status_a,status_b,value;
   realtime traffic_start;
+
+`ifdef ACE_DV_I2C
+wire [1:0] i2c_scl;
+tri1 [1:0] i2c_sda;
+  localparam int CONFIG_TIMEOUT_CYCLES = 4096;
+  localparam string CONFIG_TRANSPORT = "I2C";
+`else
+  localparam int CONFIG_TIMEOUT_CYCLES = 16;
+  localparam string CONFIG_TRANSPORT = "CFG_TEST_PORT";
+`endif
 
 module_a u_master (
     .aclk(ace_clk), .areset_n(ace_rst_n),
@@ -75,14 +85,27 @@ module_a u_master (
     .cdvalid(die0.ace_slv2_cdvalid), .cdready(die0.ace_slv2_cdready),
     .cddata(die0.ace_slv2_cddata), .cdlast(die0.ace_slv2_cdlast),
     .rack(die0.ace_slv2_rack), .wack(die0.ace_slv2_wack),
-    .pclk(ace_clk), .presetn(ace_rst_n),
-    .psel(apb_psel[0]), .penable(apb_penable[0]), .pwrite(apb_pwrite[0]),
-    .paddr(apb_paddr[0]), .pwdata(apb_pwdata[0]), .prdata(apb_prdata[0]),
-    .pready(apb_pready[0]), .pslverr(apb_pslverr[0]),
+`ifdef ACE_DV_I2C
+    .i2c_scl(i2c_scl[0]), .i2c_sda(i2c_sda[0]),
+`else
+    .cfg_valid(cfg_sel[0] && cfg_access[0]), .cfg_write(cfg_write[0]),
+    .cfg_addr(cfg_addr[0]), .cfg_wdata(cfg_wdata[0]),
+    .cfg_rdata(cfg_rdata[0]), .cfg_error(cfg_error[0]),
+`endif
     .ord_valid(1'b0), .ord_ready(),
     .ord_write(1'b0), .ord_arsnoop(4'b0), .ord_awsnoop(3'b0),
     .ord_awunique(1'b0), .ord_addr({ADDR_W{1'b0}}), .cfg_ord_ext(1'b0)
 );
+`ifdef ACE_DV_I2C
+ace_dv_i2c_controller #(.DEVICE_ADDR(7'h30)) config_controller_0 (
+    .clk(ace_clk), .request(cfg_sel[0] && cfg_access[0]),
+    .write_access(cfg_write[0]), .address(cfg_addr[0]), .write_data(cfg_wdata[0]),
+    .read_data(cfg_rdata[0]), .done(cfg_ready[0]), .error(cfg_error[0]),
+    .scl(i2c_scl[0]), .sda(i2c_sda[0])
+);
+`else
+assign cfg_ready[0] = 1'b1;
+`endif
 
 module_b u_slave (
     .aclk(ace_clk), .areset_n(ace_rst_n),
@@ -116,11 +139,24 @@ module_b u_slave (
     .cdvalid(die1.ace_mst2_cdvalid), .cdready(die1.ace_mst2_cdready),
     .cddata(die1.ace_mst2_cddata), .cdlast(die1.ace_mst2_cdlast),
     .rack(die1.ace_mst2_rack), .wack(die1.ace_mst2_wack),
-    .pclk(ace_clk), .presetn(ace_rst_n),
-    .psel(apb_psel[1]), .penable(apb_penable[1]), .pwrite(apb_pwrite[1]),
-    .paddr(apb_paddr[1]), .pwdata(apb_pwdata[1]), .prdata(apb_prdata[1]),
-    .pready(apb_pready[1]), .pslverr(apb_pslverr[1])
+`ifdef ACE_DV_I2C
+    .i2c_scl(i2c_scl[1]), .i2c_sda(i2c_sda[1])
+`else
+    .cfg_valid(cfg_sel[1] && cfg_access[1]), .cfg_write(cfg_write[1]),
+    .cfg_addr(cfg_addr[1]), .cfg_wdata(cfg_wdata[1]),
+    .cfg_rdata(cfg_rdata[1]), .cfg_error(cfg_error[1])
+`endif
 );
+`ifdef ACE_DV_I2C
+ace_dv_i2c_controller #(.DEVICE_ADDR(7'h31)) config_controller_1 (
+    .clk(ace_clk), .request(cfg_sel[1] && cfg_access[1]),
+    .write_access(cfg_write[1]), .address(cfg_addr[1]), .write_data(cfg_wdata[1]),
+    .read_data(cfg_rdata[1]), .done(cfg_ready[1]), .error(cfg_error[1]),
+    .scl(i2c_scl[1]), .sda(i2c_sda[1])
+);
+`else
+assign cfg_ready[1] = 1'b1;
+`endif
 
 initial begin
     pclk = 1'b0;
@@ -367,22 +403,22 @@ assign die1.RX_CLK_N    = die0.TX_CLK_N;
       input logic [31:0] write_data,output logic [31:0] read_data,input bit expect_error=0);
     int waited;
     @(negedge ace_clk);
-    apb_psel[side]=1;apb_penable[side]=0;apb_pwrite[side]=write_access;
-    apb_paddr[side]=address;apb_pwdata[side]=write_data;
-    @(negedge ace_clk);apb_penable[side]=1;
+    cfg_sel[side]=1;cfg_access[side]=0;cfg_write[side]=write_access;
+    cfg_addr[side]=address;cfg_wdata[side]=write_data;
+    @(negedge ace_clk);cfg_access[side]=1;
     waited=0;
     do begin
       @(posedge ace_clk);#1ps;waited++;
-      if(waited>16) fail_test("APB response timeout");
-      if($isunknown(apb_pready[side])) fail_test("Unknown APB PREADY");
-    end while(!apb_pready[side]);
-    read_data=apb_prdata[side];
-    if(apb_pslverr[side]!==expect_error)
-      fail_test($sformatf("APB PSLVERR side=%0d addr=%h expected=%b actual=%b",side,address,expect_error,apb_pslverr[side]));
+      if(waited>CONFIG_TIMEOUT_CYCLES) fail_test("Configuration response timeout");
+      if($isunknown(cfg_ready[side])) fail_test("Unknown configuration completion");
+    end while(!cfg_ready[side]);
+    read_data=cfg_rdata[side];
+    if(cfg_error[side]!==expect_error)
+      fail_test($sformatf("Configuration response side=%0d addr=%h expected=%b actual=%b",side,address,expect_error,cfg_error[side]));
     if($test$plusargs("APB_TRACE"))
-      $display("APB side=%0d write=%b addr=%03h wdata=%08h rdata=%08h error=%b",side,write_access,address,write_data,read_data,apb_pslverr[side]);
+      $display("CFG side=%0d write=%b addr=%03h wdata=%08h rdata=%08h error=%b",side,write_access,address,write_data,read_data,cfg_error[side]);
     @(negedge ace_clk);
-    apb_psel[side]=0;apb_penable[side]=0;apb_pwrite[side]=0;
+    cfg_sel[side]=0;cfg_access[side]=0;cfg_write[side]=0;
   endtask
   task automatic write_reg(input int side,input logic [11:0] address,input logic [31:0] data);
     logic [31:0] ignored;
@@ -540,7 +576,7 @@ assign die1.RX_CLK_N    = die0.TX_CLK_N;
     // The long gap reserves a control window to disable Home through APB.
     // Snoop types still come entirely from the unmodified Home rotation.
     snoop_gap=255;
-    stage="directed APB configuration";configure_agents(1);
+    stage="directed configuration";configure_agents(1);
     establish_uc();
     if(test_name=="cr_shared") begin
       // The directory already owns UC. A normal ReadShared therefore gets
@@ -672,9 +708,9 @@ assign die1.RX_CLK_N    = die0.TX_CLK_N;
     tx_target=2;
     $display("DV_DATA_ALIAS_PASS addr=%h data=%h",target_address,expected);
   endtask
-  task automatic check_apb_results();
+  task automatic check_status_results();
     transfer(0,0,12'h010,0,status_a);transfer(1,0,12'h010,0,status_b);
-    if(status_a!==0 || status_b!==0) fail_test("Nonzero APB error status");
+    if(status_a!==0 || status_b!==0) fail_test("Nonzero configuration/status error");
     read_expect(0,12'h014,32'(checks.requests));read_expect(0,12'h018,32'(checks.ns[AC]));
     read_expect(1,12'h014,32'(checks.writes));read_expect(1,12'h018,32'(checks.reads));
     read_expect(1,12'h01c,32'(checks.ns[AC]));
@@ -703,8 +739,8 @@ assign die1.RX_CLK_N    = die0.TX_CLK_N;
     int stable,scenario;
     realtime deadline;
     checks=new();
-    apb_psel=0;apb_penable=0;apb_pwrite=0;
-    foreach(apb_paddr[i]) begin apb_paddr[i]=0;apb_pwdata[i]=0;end
+    cfg_sel=0;cfg_access=0;cfg_write=0;
+    foreach(cfg_addr[i]) begin cfg_addr[i]=0;cfg_wdata[i]=0;end
     void'($value$plusargs("TEST=%s",test_name));void'($value$plusargs("DATA_MODE=%d",data_mode));
     void'($value$plusargs("BURST_BEATS=%d",burst_beats));void'($value$plusargs("TX_TARGET=%d",tx_target));
     void'($value$plusargs("DIRECTION=%s",direction));void'($value$plusargs("REPORT_DIR=%s",report_dir));
@@ -713,7 +749,7 @@ assign die1.RX_CLK_N    = die0.TX_CLK_N;
     void'($value$plusargs("SNOOP_GAP=%d",snoop_gap));void'($value$plusargs("LINK_TIMEOUT_US=%d",link_timeout_us));
     void'($value$plusargs("RUN_TIMEOUT_US=%d",run_timeout_us));void'($value$plusargs("GLOBAL_TIMEOUT_US=%d",global_timeout_us));
     void'($value$plusargs("DRAIN_TIMEOUT_CYC=%d",drain_timeout_cycles));void'($value$plusargs("PROGRESS_US=%d",progress_us));
-    if(!(test_name inside {"apb","smoke","burst_boundary","uc_rs_sc","cr_unique","cr_shared",
+    if(!(test_name inside {"apb","smoke","i2c_smoke","burst_boundary","uc_rs_sc","cr_unique","cr_shared",
                           "dirty_readonce","data_alias"}) || data_mode<0 || data_mode>5 ||
        burst_beats<2 || burst_beats>256 || tx_target<1 || tx_target>100000 ||
        !(direction inside {"write","read"}) || base_argument[63:44]!=0 || base_argument[3:0]!=0 ||
@@ -722,6 +758,9 @@ assign die1.RX_CLK_N    = die0.TX_CLK_N;
        drain_timeout_cycles<16 || progress_us<0 || progress_us>1000)
       fail_test("Invalid simulation parameters");
     if(test_name=="burst_boundary" && tx_target!=1) fail_test("Boundary case uses TX_TARGET=1; run separate direction/length cases");
+    if ((test_name=="i2c_smoke") != (CONFIG_TRANSPORT=="I2C"))
+      fail_test("Test requires a matching configuration transport; use dv/sim/run.sh");
+    $display("DV_CONFIG_TRANSPORT=%s",CONFIG_TRANSPORT);
     direction_number=(direction=="read");
     if(test_name=="burst_boundary" && int'(base_argument[11:0])+burst_beats*16>4096)
       fail_test("Boundary case start address/length crosses 4KB");
@@ -742,8 +781,8 @@ assign die1.RX_CLK_N    = die0.TX_CLK_N;
     else if(test_name=="dirty_readonce") dirty_readonce_case();
     else if(test_name=="data_alias") data_alias_case();
     else begin
-      scenario=(test_name=="smoke")?0:((direction_number==0)?3:4);
-      stage="APB configuration";configure_agents(scenario);
+      scenario=(test_name inside {"smoke","i2c_smoke"})?0:((direction_number==0)?3:4);
+      stage="Configuration";configure_agents(scenario);
       set_enable(1,1);set_enable(0,1); // Both run concurrently for the entire traffic phase.
       stage="parallel traffic";traffic_start=$realtime;deadline=$realtime+run_timeout_us*1us;
       while(checks.requests<tx_target) begin
@@ -756,10 +795,11 @@ assign die1.RX_CLK_N    = die0.TX_CLK_N;
     end
     stage="final observation";
     repeat(32) begin @(negedge ace_clk);if(!quiet()) fail_test("Activity after final drain");end
-    checks.close(tx_target,test_name,direction_number);check_apb_results();
+    checks.close(tx_target,(test_name=="i2c_smoke")?"smoke":test_name,direction_number);check_status_results();
     done=1;stage="complete";save_reports(1);
     $display("DV_SUMMARY test=%s mode=%0d burst=%0d target_min=%0d completed=%0d writes=%0d reads=%0d CD=%0d",
       test_name,data_mode,burst_beats,tx_target,checks.requests,checks.writes,checks.reads,checks.ns[CD]);
+    if (test_name=="i2c_smoke") $display("I2C_CLCI_SMOKE_PASS");
     $display("ACE_V2_DV_PASS");$finish;
   end
   initial begin : global_guard

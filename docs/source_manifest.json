@@ -1,7 +1,7 @@
 {
   "ace_commit": "6c306d613fd095f712caa8df44ccbe82f55569ae",
   "clci_baseline": "myserver:/cluster/home/yvly/mywork/CLCI_ACE_D2D",
-  "phase": "ACE RTL fixes through CLCI_ACE_D2D_V2 commit 1017b3b; DV and UVM regression baseline",
+  "phase": "ACE RTL fixes through CLCI_ACE_D2D_V2 commit 1017b3b; DV and UVM regression baseline; public ACE configuration with I2C targets",
   "files": [
     {
       "path": "ace/ace_pkg.sv",
@@ -15,13 +15,18 @@
     },
     {
       "path": "ace/module_a.sv",
-      "source": "ACE git 6c306d613fd095f712caa8df44ccbe82f55569ae/rtl/module_a.sv + V2 fixes through 1017b3b",
-      "sha256": "14c08956cd1dc744416017a20731111893a707cdd743db96e247819600adcc0c"
+      "source": "ACE git 6c306d613fd095f712caa8df44ccbe82f55569ae/rtl/module_a.sv + V2 fixes through 1017b3b + I2C configuration port",
+      "sha256": "8ce2f2641cfab5b63cb579bad42e2768b67d95ad6e3ec2fb7ab652165e4569a3"
     },
     {
       "path": "ace/module_b.sv",
-      "source": "ACE git 6c306d613fd095f712caa8df44ccbe82f55569ae/rtl/module_b.sv + V2 fixes through 1017b3b",
-      "sha256": "6c2776fb468fd956cd798784beebd4f73c306c161ae1ae9f336a9235081ad84d"
+      "source": "ACE git 6c306d613fd095f712caa8df44ccbe82f55569ae/rtl/module_b.sv + V2 fixes through 1017b3b + I2C configuration port",
+      "sha256": "f9a166af5e8d3446b8ee936b5ce7d32e730f197a99827b9933ecd3380d16048f"
+    },
+    {
+      "path": "ace/ace_i2c_target.sv",
+      "source": "V2 I2C target register access",
+      "sha256": "21fd7df00ef51b0308bf73c765e5ad89fde142d228739601c1f128cfcb26ae70"
     },
     {
       "path": "clci/rtl/define_bmx_ace128.v",

@@ -44,8 +44,27 @@ reg mcu_trst_n;
   realtime traffic_start;
 
 `ifdef ACE_DV_I2C
-wire [1:0] i2c_scl;
-tri1 [1:0] i2c_sda;
+wire i2c_scl;
+tri1 i2c_sda;
+  localparam logic [6:0] I2C_ADDR_A = 7'h30;
+  localparam logic [6:0] I2C_ADDR_B = 7'h31;
+  wire i2c_req_0, i2c_req_1;
+  wire i2c_select_1;
+  wire i2c_request;
+  wire i2c_write;
+  wire [6:0] i2c_device_addr;
+  wire [11:0] i2c_addr;
+  wire [31:0] i2c_wdata;
+  wire [31:0] i2c_rdata;
+  wire i2c_done, i2c_error;
+  assign i2c_req_0 = cfg_sel[0] && cfg_access[0];
+  assign i2c_req_1 = cfg_sel[1] && cfg_access[1];
+  assign i2c_select_1 = i2c_req_1 && !i2c_req_0;
+  assign i2c_request = i2c_req_0 || i2c_req_1;
+  assign i2c_device_addr = i2c_select_1 ? I2C_ADDR_B : I2C_ADDR_A;
+  assign i2c_write = i2c_select_1 ? cfg_write[1] : cfg_write[0];
+  assign i2c_addr = i2c_select_1 ? cfg_addr[1] : cfg_addr[0];
+  assign i2c_wdata = i2c_select_1 ? cfg_wdata[1] : cfg_wdata[0];
   localparam int CONFIG_TIMEOUT_CYCLES = 4096;
   localparam string CONFIG_TRANSPORT = "I2C";
 `else
@@ -86,7 +105,7 @@ module_a u_master (
     .cddata(die0.ace_slv2_cddata), .cdlast(die0.ace_slv2_cdlast),
     .rack(die0.ace_slv2_rack), .wack(die0.ace_slv2_wack),
 `ifdef ACE_DV_I2C
-    .i2c_scl(i2c_scl[0]), .i2c_sda(i2c_sda[0]),
+    .i2c_scl(i2c_scl), .i2c_sda(i2c_sda),
 `else
     .cfg_valid(cfg_sel[0] && cfg_access[0]), .cfg_write(cfg_write[0]),
     .cfg_addr(cfg_addr[0]), .cfg_wdata(cfg_wdata[0]),
@@ -96,17 +115,6 @@ module_a u_master (
     .ord_write(1'b0), .ord_arsnoop(4'b0), .ord_awsnoop(3'b0),
     .ord_awunique(1'b0), .ord_addr({ADDR_W{1'b0}}), .cfg_ord_ext(1'b0)
 );
-`ifdef ACE_DV_I2C
-ace_dv_i2c_controller #(.DEVICE_ADDR(7'h30)) config_controller_0 (
-    .clk(ace_clk), .request(cfg_sel[0] && cfg_access[0]),
-    .write_access(cfg_write[0]), .address(cfg_addr[0]), .write_data(cfg_wdata[0]),
-    .read_data(cfg_rdata[0]), .done(cfg_ready[0]), .error(cfg_error[0]),
-    .scl(i2c_scl[0]), .sda(i2c_sda[0])
-);
-`else
-assign cfg_ready[0] = 1'b1;
-`endif
-
 module_b u_slave (
     .aclk(ace_clk), .areset_n(ace_rst_n),
     .awvalid(die1.ace_mst2_awvalid), .awready(die1.ace_mst2_awready),
@@ -140,7 +148,7 @@ module_b u_slave (
     .cddata(die1.ace_mst2_cddata), .cdlast(die1.ace_mst2_cdlast),
     .rack(die1.ace_mst2_rack), .wack(die1.ace_mst2_wack),
 `ifdef ACE_DV_I2C
-    .i2c_scl(i2c_scl[1]), .i2c_sda(i2c_sda[1])
+    .i2c_scl(i2c_scl), .i2c_sda(i2c_sda)
 `else
     .cfg_valid(cfg_sel[1] && cfg_access[1]), .cfg_write(cfg_write[1]),
     .cfg_addr(cfg_addr[1]), .cfg_wdata(cfg_wdata[1]),
@@ -148,13 +156,21 @@ module_b u_slave (
 `endif
 );
 `ifdef ACE_DV_I2C
-ace_dv_i2c_controller #(.DEVICE_ADDR(7'h31)) config_controller_1 (
-    .clk(ace_clk), .request(cfg_sel[1] && cfg_access[1]),
-    .write_access(cfg_write[1]), .address(cfg_addr[1]), .write_data(cfg_wdata[1]),
-    .read_data(cfg_rdata[1]), .done(cfg_ready[1]), .error(cfg_error[1]),
-    .scl(i2c_scl[1]), .sda(i2c_sda[1])
+ace_dv_i2c_controller config_controller (
+    .clk(ace_clk), .request(i2c_request),
+    .write_access(i2c_write), .device_addr(i2c_device_addr),
+    .address(i2c_addr), .write_data(i2c_wdata),
+    .read_data(i2c_rdata), .done(i2c_done), .error(i2c_error),
+    .scl(i2c_scl), .sda(i2c_sda)
 );
+assign cfg_rdata[0] = i2c_rdata;
+assign cfg_rdata[1] = i2c_rdata;
+assign cfg_error[0] = i2c_error;
+assign cfg_error[1] = i2c_error;
+assign cfg_ready[0] = i2c_done && !i2c_select_1;
+assign cfg_ready[1] = i2c_done && i2c_select_1;
 `else
+assign cfg_ready[0] = 1'b1;
 assign cfg_ready[1] = 1'b1;
 `endif
 

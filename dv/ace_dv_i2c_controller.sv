@@ -1,11 +1,11 @@
 `timescale 1ns/1ps
 
-// Digital testbench controller. Use a short SCL period for link simulation,
+// Digital testbench controller for a shared I2C bus. device_addr selects the
+// target for each transaction; use a short SCL period for link simulation while
 // still meeting the target's minimum number of sampling clocks per bit.
-module ace_dv_i2c_controller #(
-  parameter logic [6:0] DEVICE_ADDR = 7'h30
-)(
+module ace_dv_i2c_controller (
   input wire clk, request, write_access,
+  input wire [6:0] device_addr,
   input wire [11:0] address,
   input wire [31:0] write_data,
   output logic [31:0] read_data = 0,
@@ -58,13 +58,13 @@ module ace_dv_i2c_controller #(
     bit ack;
     logic [7:0] received_byte;
     result=0;
-    start(); send({DEVICE_ADDR,1'b0},ack);
+    start(); send({device_addr,1'b0},ack);
     if (ack) send({4'b0,address[11:8]},ack);
     if (ack) send(address[7:0],ack);
     if (write_access) begin
       for (int i=0; i<4 && ack; i++) send(write_data[i*8+:8],ack);
     end else if (ack) begin
-      start(); send({DEVICE_ADDR,1'b1},ack);
+      start(); send({device_addr,1'b1},ack);
       if (ack) for (int i=0; i<4; i++) begin
         receive(received_byte,i!=3);
         result[i*8+:8]=received_byte;
